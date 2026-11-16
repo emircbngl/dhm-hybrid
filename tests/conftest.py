@@ -98,6 +98,9 @@ def qt_app():
             app = QApplication([])
         except Exception as exc:  # pragma: no cover - offscreen plugin missing
             pytest.skip(f"QApplication could not start (likely no offscreen plugin): {exc}")
+    # As ui3.app.build_app does: cyclic GC only on the GUI thread.
+    from ui3.gc_guard import install_gui_thread_gc
+    install_gui_thread_gc()
     return app
 
 
@@ -123,11 +126,22 @@ def _collect_qt_garbage_on_main_thread(request):
 
     Scoped to Qt tests (a Qt app fixture, or a ui/gui test module) so the
     pure-numpy majority of the suite pays nothing.
+
+    The product fix is ``ui3.gc_guard`` (installed by ``build_app`` and every
+    ``WorkerBridge``): automatic GC off, collection on a GUI-thread QTimer.
+    That timer only fires while a test pumps events, so after *every* test
+    this also gives the guard the tick the running app would have had —
+    otherwise the numpy tests that follow a Qt test would never collect
+    their cycles. Pytest runs tests on the main (GUI) thread.
     """
     yield
     import sys
     if "PySide6.QtCore" not in sys.modules:
         return
+    guard_mod = sys.modules.get("ui3.gc_guard")
+    guard = guard_mod.current_guard() if guard_mod is not None else None
+    if guard is not None:
+        guard.tick()
     module = getattr(request.node, "module", None)
     base = getattr(module, "__name__", "").rsplit(".", 1)[-1]
     if not (_QT_FIXTURES & set(request.fixturenames)

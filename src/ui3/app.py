@@ -42,6 +42,10 @@ def build_app(argv=None) -> QApplication:
         QApplication.setAttribute(
             Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)
         app = QApplication(argv or sys.argv)
+    # Cyclic GC on the GUI thread only: worker threads (drivers, camera,
+    # AI, timelapse) must never finalize Qt objects (ui3/gc_guard.py).
+    from ui3.gc_guard import install_gui_thread_gc
+    install_gui_thread_gc()
     app.setApplicationName("DHM Reconstruction")
     app.setOrganizationName("Hybrid Optics")
     return app
