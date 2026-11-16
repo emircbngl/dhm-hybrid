@@ -199,8 +199,8 @@ class DevicePanel(QWidget):
         card.setProperty("role", "card")
         lay = QVBoxLayout(card)
 
-        title = QLabel("STAGE", card)
-        title.setProperty("role", "muted")
+        title = QLabel("Stage", card)
+        title.setProperty("role", "section")
         lay.addWidget(title)
 
         # XYZ HUD — mono readout, one row per axis.
@@ -240,15 +240,15 @@ class DevicePanel(QWidget):
         # 3x3 jog grid — diagonals in the corners, Home centre.
         grid = QGridLayout()
         grid.setSpacing(4)
-        self.btn_diag_nxpy = QPushButton("\\  -X+Y", card)
-        self.btn_yplus = QPushButton("Y +", card)
-        self.btn_diag_pxpy = QPushButton("/  +X+Y", card)
-        self.btn_xminus = QPushButton("X -", card)
+        self.btn_diag_nxpy = QPushButton("↖  −X +Y", card)
+        self.btn_yplus = QPushButton("↑  Y+", card)
+        self.btn_diag_pxpy = QPushButton("↗  +X +Y", card)
+        self.btn_xminus = QPushButton("←  X−", card)
         self.btn_home = QPushButton("Home", card)
-        self.btn_xplus = QPushButton("X +", card)
-        self.btn_diag_nxny = QPushButton("/  -X-Y", card)
-        self.btn_yminus = QPushButton("Y -", card)
-        self.btn_diag_pxny = QPushButton("\\  +X-Y", card)
+        self.btn_xplus = QPushButton("→  X+", card)
+        self.btn_diag_nxny = QPushButton("↙  −X −Y", card)
+        self.btn_yminus = QPushButton("↓  Y−", card)
+        self.btn_diag_pxny = QPushButton("↘  +X −Y", card)
 
         grid.addWidget(self.btn_diag_nxpy, 0, 0)
         grid.addWidget(self.btn_yplus, 0, 1)
@@ -276,8 +276,8 @@ class DevicePanel(QWidget):
         z_label = QLabel("Z", card)
         z_label.setProperty("role", "muted")
         z_row.addWidget(z_label)
-        self.btn_zminus = QPushButton("Z -", card)
-        self.btn_zplus = QPushButton("Z +", card)
+        self.btn_zminus = QPushButton("Z−", card)
+        self.btn_zplus = QPushButton("Z+", card)
         self.btn_zminus.clicked.connect(lambda: self._jog("z", -1))
         self.btn_zplus.clicked.connect(lambda: self._jog("z", +1))
         z_row.addWidget(self.btn_zminus)
@@ -297,8 +297,8 @@ class DevicePanel(QWidget):
         card.setProperty("role", "card")
         lay = QVBoxLayout(card)
 
-        title = QLabel("SHUTTER", card)
-        title.setProperty("role", "muted")
+        title = QLabel("Shutter", card)
+        title.setProperty("role", "section")
         lay.addWidget(title)
 
         row = QHBoxLayout()
@@ -317,8 +317,8 @@ class DevicePanel(QWidget):
         card.setProperty("role", "card")
         lay = QVBoxLayout(card)
 
-        title = QLabel("ILLUMINATION", card)
-        title.setProperty("role", "muted")
+        title = QLabel("Illumination", card)
+        title.setProperty("role", "section")
         lay.addWidget(title)
 
         row = QHBoxLayout()

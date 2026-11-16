@@ -16,13 +16,20 @@ os.environ.setdefault("QT_WIDGETS_RHI", "0")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
-from ui3.design import build_qss, get_palette
+from ui3.design import build_qss, get_palette, system_ui_font
 
 _LOG = logging.getLogger("ui3")
 
 
 def apply_theme(app: QApplication, theme_name: str) -> None:
-    """Set the global stylesheet for a palette by name."""
+    """Set the global stylesheet for a palette by name.
+
+    The UI family comes from the platform system font (SF on macOS, with
+    tabular figures) set as the application font; the stylesheet supplies
+    only sizes and weights."""
+    font = system_ui_font()
+    if font is not None:
+        app.setFont(font)
     app.setStyleSheet(build_qss(get_palette(theme_name)))
 
 

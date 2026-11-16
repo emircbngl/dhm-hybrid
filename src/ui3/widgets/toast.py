@@ -7,10 +7,13 @@ DPG-style manual tick loop.
 """
 from __future__ import annotations
 
+import html
 from typing import List
 
 from PySide6.QtCore import QPropertyAnimation, Qt, QTimer
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QGraphicsOpacityEffect, QLabel, QMainWindow, QVBoxLayout, QWidget,
+)
 
 from ui3.design import Palette, Radius, Space
 
@@ -44,11 +47,17 @@ class ToastHost(QWidget):
                    ttl_ms: int = 4000) -> None:
         role = _LEVEL_ROLE.get(level, "accent")
         color = getattr(self._palette, role, self._palette.accent)
-        pill = QLabel(text, self)
+        # A neutral raised pill; the level is a coloured leading dot (the
+        # same vocabulary as the status bar), not a tinted border.
+        pill = QLabel(self)
+        pill.setTextFormat(Qt.RichText)
+        pill.setText(f'<span style="color:{color}">●</span>&nbsp;&nbsp;'
+                     f"{html.escape(str(text))}")
+        pill.setAccessibleName(str(text))
         pill.setStyleSheet(
             f"background: {self._palette.surface_high};"
             f" color: {self._palette.text};"
-            f" border: 1px solid {color};"
+            f" border: 1px solid {self._palette.border};"
             f" border-radius: {Radius.card}px;"
             f" padding: {Space.sm}px {Space.md}px;")
         pill.setWordWrap(True)
@@ -56,13 +65,21 @@ class ToastHost(QWidget):
         self._lay.addWidget(pill)
         self._toasts.append(pill)
         self._reposition()
-        QTimer.singleShot(ttl_ms, lambda: self._dismiss(pill))
+        self.raise_()   # above docks/status bar built after the host
+        # Context object = the pill: Qt cancels the timer if the pill (or the
+        # window owning it) is destroyed first, so a late tick can never touch
+        # a deleted widget.
+        QTimer.singleShot(ttl_ms, pill, lambda: self._dismiss(pill))
 
     def _dismiss(self, pill: QLabel) -> None:
         if pill not in self._toasts:
             return
-        anim = QPropertyAnimation(pill, b"windowOpacity", self)
-        anim.setDuration(250)
+        # windowOpacity is a no-op on a child widget — fade through an
+        # opacity effect instead. Exit is short and quiet (200 ms).
+        effect = QGraphicsOpacityEffect(pill)
+        pill.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", self)
+        anim.setDuration(200)
         anim.setStartValue(1.0)
         anim.setEndValue(0.0)
         anim.finished.connect(lambda: self._remove(pill))
@@ -82,8 +99,11 @@ class ToastHost(QWidget):
             return
         margin = Space.lg
         w, h = 400, 300
+        bottom = 0
+        if isinstance(parent, QMainWindow) and parent.statusBar().isVisible():
+            bottom = parent.statusBar().height()   # never under the status bar
         self.setGeometry(parent.width() - w - margin,
-                         parent.height() - h - margin, w, h)
+                         parent.height() - h - margin - bottom, w, h)
 
     def resize_to_parent(self) -> None:
         self._reposition()

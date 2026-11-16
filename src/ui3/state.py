@@ -19,7 +19,7 @@ from typing import Any, Dict, List
 
 from core.drivers.reconstruction import ReconParams  # shared Qt-free params
 
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 
 def default_state_path() -> Path:
@@ -31,7 +31,9 @@ def default_state_path() -> Path:
 class Ui3State:
     """Everything the ui3 shell needs to feel continuous across launches."""
     version: int = STATE_VERSION
-    theme: str = "dark"
+    # "system" follows macOS light/dark (2026-11 redesign, Emir's choice);
+    # an explicit palette name pins it.
+    theme: str = "system"
     workflow_mode: str = "Reconstruct"
     sample_id: str = ""
     selected_preset: str = "Custom"
@@ -89,6 +91,12 @@ class Ui3State:
         clean = {k: v for k, v in (data or {}).items() if k in valid}
         st = cls(**clean)
         st.recent = [str(r) for r in (st.recent or []) if r][:12]
+        # v1 -> v2: "dark" was the hard default, not a choice — a v1 file
+        # saying "dark" is almost always the untouched default. Follow the
+        # OS instead; any other v1 theme was picked by hand and is kept.
+        if int((data or {}).get("version", 1) or 1) < 2 and st.theme == "dark":
+            st.theme = "system"
+        st.version = STATE_VERSION
         return st
 
 
