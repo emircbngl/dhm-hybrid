@@ -21,14 +21,15 @@ import numpy as np
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
-    QDockWidget, QFileDialog, QLabel, QMainWindow, QPushButton, QScrollArea,
-    QSplitter, QTabWidget, QVBoxLayout, QWidget,
+    QButtonGroup, QDockWidget, QFileDialog, QHBoxLayout, QLabel, QMainWindow,
+    QMenu, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSplitter,
+    QTabWidget, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 from core.ingestion import load_any
 from core.drivers.reconstruction import ReconParams
 from ui3.bridge import WorkerBridge
-from ui3.design import Space, get_palette
+from ui3.design import THEME_NAMES, Space, get_palette
 from ui3.state import Ui3State, push_recent
 from ui3.viewport import ImagePanel
 from ui3.widgets.command_palette import Command, CommandRegistry, CommandPalette
@@ -37,6 +38,15 @@ from ui3.widgets.toast import ToastHost
 _LOG = logging.getLogger("ui3.main")
 
 WORKFLOW_MODES = ["Acquire", "Reconstruct", "Analyse", "Report"]
+
+THEME_LABELS = {
+    "system": "System (follow macOS)", "dark": "Dark", "light": "Light",
+    "midnight": "Midnight", "high_contrast": "High contrast",
+}
+
+# set_status level -> status-dot role (colour) in the status bar.
+_STATUS_DOT_ROLE = {"ok": "ok", "warn": "warn", "error": "danger",
+                    "danger": "danger"}
 
 # Bump whenever the dock set or a dock's structure changes (panels added/
 # removed, scroll-wrapping, objectName changes). A saved window_state from a
@@ -71,6 +81,7 @@ class MainWindow(QMainWindow):
         self._mount_feature_panels()        # focus/qpi/depth/camera/device/report/timelapse/ai
         self._build_dialogs()               # surface/qpi_batch/focus_candidates/audit/onboarding
         self._build_menus()
+        self._build_toolbar()
         self._palette_dialog = CommandPalette(self._commands, self)
         self._connect_bridge()
         self._install_shortcuts()
@@ -80,6 +91,7 @@ class MainWindow(QMainWindow):
         # saved size); only the dock LAYOUT is restored.
         self._restore_geometry()
         self._apply_workflow_mode(self._state.workflow_mode)
+        self._follow_system_appearance()
         self._maybe_onboard()
 
     # ================================================================
@@ -127,18 +139,12 @@ class MainWindow(QMainWindow):
         from ui3.panels.recon_panel import ReconPanel
         ctx = self.panel_context()
         self._recon_panel = ReconPanel(ctx)
-        # A small header with just the Load button above the panel, so the
-        # dock is self-sufficient. The loaded filename is shown once, inside
-        # the panel's own "Hologram" group (kept in sync via B-114) — a second
-        # header caption here duplicated it within ~110px.
+        # Load lives once, in the toolbar (2026-11 redesign); the loaded
+        # filename is shown inside the panel's own "Hologram" group (B-114).
         wrap = QWidget()
         root = QVBoxLayout(wrap)
-        root.setContentsMargins(Space.md, Space.md, Space.md, Space.sm)
+        root.setContentsMargins(Space.md, 0, Space.md, Space.sm)
         root.setSpacing(Space.sm)
-        load_btn = QPushButton("Load hologram…")
-        load_btn.setProperty("role", "primary")
-        load_btn.clicked.connect(self._on_load)
-        root.addWidget(load_btn)
         root.addWidget(self._recon_panel, 1)
 
         dock = QDockWidget("Reconstruct", self)
@@ -188,8 +194,8 @@ class MainWindow(QMainWindow):
 
         m_view = mb.addMenu("&View")
         theme_menu = m_view.addMenu("Theme")
-        for name in ("dark", "midnight", "light", "high_contrast"):
-            self._add(theme_menu, name.replace("_", " ").title(),
+        for name in THEME_NAMES:
+            self._add(theme_menu, THEME_LABELS[name],
                       lambda n=name: self._apply_theme(n))
         mode_menu = m_view.addMenu("Workflow mode")
         for mode in WORKFLOW_MODES:
@@ -248,16 +254,107 @@ class MainWindow(QMainWindow):
         return act
 
     # ================================================================
-    # Status bar
+    # Toolbar — the macOS window strip: file action + primary action on the
+    # left, the workflow-mode segmented control in the centre, appearance on
+    # the right. Every item mirrors a menu command (menus stay complete).
+    # ================================================================
+    def _build_toolbar(self) -> None:
+        tb = QToolBar("Main", self)
+        tb.setObjectName("toolbar_main")
+        tb.setMovable(False)
+        tb.setFloatable(False)
+        tb.toggleViewAction().setVisible(False)
+        tb.setContextMenuPolicy(Qt.PreventContextMenu)
+
+        self.btn_tb_load = QPushButton("Load hologram…")
+        self.btn_tb_load.setToolTip("Load a hologram (⌘O)")
+        self.btn_tb_load.clicked.connect(self._on_load)
+        self.btn_tb_reconstruct = QPushButton("Reconstruct")
+        self.btn_tb_reconstruct.setProperty("role", "primary")
+        self.btn_tb_reconstruct.setToolTip("Reconstruct the loaded hologram (⌘R)")
+        self.btn_tb_reconstruct.clicked.connect(
+            self._recon_panel._on_reconstruct_clicked)
+        tb.addWidget(self.btn_tb_load)
+        tb.addWidget(self.btn_tb_reconstruct)
+
+        def spacer() -> QWidget:
+            w = QWidget()
+            w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+            w.setStyleSheet("background: transparent;")
+            return w
+
+        tb.addWidget(spacer())
+        seg = QWidget()
+        seg.setStyleSheet("background: transparent;")
+        seg_lay = QHBoxLayout(seg)
+        seg_lay.setContentsMargins(0, 0, 0, 0)
+        seg_lay.setSpacing(0)
+        self._mode_group = QButtonGroup(self)
+        self._mode_group.setExclusive(True)
+        self._mode_buttons: Dict[str, QPushButton] = {}
+        for i, mode in enumerate(WORKFLOW_MODES):
+            b = QPushButton(mode)
+            b.setCheckable(True)
+            b.setProperty("segment", "first" if i == 0 else
+                          "last" if i == len(WORKFLOW_MODES) - 1 else "middle")
+            b.setToolTip(f"Workflow: {mode}")
+            b.clicked.connect(lambda _c=False, m=mode: self._apply_workflow_mode(m))
+            self._mode_group.addButton(b)
+            self._mode_buttons[mode] = b
+            seg_lay.addWidget(b)
+        tb.addWidget(seg)
+        tb.addWidget(spacer())
+
+        self.btn_tb_theme = QToolButton()
+        self.btn_tb_theme.setText("Appearance")
+        self.btn_tb_theme.setToolTip("Theme")
+        self.btn_tb_theme.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.btn_tb_theme)
+        self._theme_actions: Dict[str, QAction] = {}
+        for name in THEME_NAMES:
+            act = menu.addAction(THEME_LABELS[name])
+            act.setCheckable(True)
+            act.triggered.connect(lambda _c=False, n=name: self._apply_theme(n))
+            self._theme_actions[name] = act
+        self.btn_tb_theme.setMenu(menu)
+        tb.addWidget(self.btn_tb_theme)
+        self.addToolBar(Qt.TopToolBarArea, tb)
+        self._toolbar = tb
+        self._sync_theme_checks()
+
+    def _sync_theme_checks(self) -> None:
+        for name, act in getattr(self, "_theme_actions", {}).items():
+            act.setChecked(name == self._state.theme)
+
+    # ================================================================
+    # Status bar — a coloured dot carries the level (info/ok/warn/error),
+    # a slim indeterminate bar shows a running job.
     # ================================================================
     def _build_statusbar(self) -> None:
         sb = self.statusBar()
+        sb.setSizeGripEnabled(False)
+        self._status_dot = QLabel("●")
+        self._status_dot.setProperty("role", "dot")
         self._busy_label = QLabel("")
         self._busy_label.setProperty("role", "muted")
+        self._busy_bar = QProgressBar()
+        self._busy_bar.setRange(0, 0)          # indeterminate
+        self._busy_bar.setFixedWidth(96)
+        self._busy_bar.setVisible(False)
         self._status_label = QLabel("Ready")
         self._status_label.setProperty("role", "muted")
+        sb.addWidget(self._status_dot)
         sb.addWidget(self._status_label, 1)
         sb.addPermanentWidget(self._busy_label)
+        sb.addPermanentWidget(self._busy_bar)
+
+    def _set_status_level(self, level: str) -> None:
+        role = _STATUS_DOT_ROLE.get(str(level), "dot")
+        if self._status_dot.property("role") != role:
+            self._status_dot.setProperty("role", role)
+            st = self._status_dot.style()
+            st.unpolish(self._status_dot)
+            st.polish(self._status_dot)
 
     def set_status(self, text: str, level: str = "info") -> None:
         # Status ONLY — no auto-toast. Panels/dialogs are self-sufficient
@@ -267,6 +364,7 @@ class MainWindow(QMainWindow):
         # inconsistently quieter than 'error'-level ones) (2026-07-06
         # review #2). Callers that want a toast call self.toast/ctx.toast.
         self._status_label.setText(text)
+        self._set_status_level(level)
 
     # ================================================================
     # Bridge wiring
@@ -294,8 +392,10 @@ class MainWindow(QMainWindow):
 
     def _on_busy(self, busy: bool, label: str) -> None:
         self._busy_label.setText(label if busy else "")
+        self._busy_bar.setVisible(bool(busy))
         if busy:
             self._status_label.setText(label)
+            self._set_status_level("info")
 
     # ================================================================
     # Actions — load
@@ -798,6 +898,7 @@ class MainWindow(QMainWindow):
     # ================================================================
     def _apply_theme(self, name: str) -> None:
         self._state.theme = name
+        self._sync_theme_checks()
         self._palette = get_palette(name)
         from PySide6.QtWidgets import QApplication
         from ui3.app import apply_theme
@@ -805,7 +906,21 @@ class MainWindow(QMainWindow):
         for p in self._image_panels.values():
             p.apply_palette(self._palette)
         self._toasts.apply_palette(self._palette)
-        self.set_status(f"Theme: {name}")
+        self.set_status(f"Theme: {THEME_LABELS.get(name, name)}")
+
+    def _follow_system_appearance(self) -> None:
+        """Re-theme live when macOS switches light/dark, while the stored
+        theme is "system" (Qt >= 6.5 colorSchemeChanged)."""
+        try:
+            from PySide6.QtGui import QGuiApplication
+            hints = QGuiApplication.styleHints()
+            hints.colorSchemeChanged.connect(self._on_color_scheme_changed)
+        except Exception:
+            _LOG.debug("colour-scheme tracking unavailable", exc_info=True)
+
+    def _on_color_scheme_changed(self, *_args) -> None:
+        if self._state.theme == "system":
+            self._apply_theme("system")
 
     def _apply_workflow_mode(self, mode: str) -> None:
         if mode not in WORKFLOW_MODES:
@@ -843,6 +958,18 @@ class MainWindow(QMainWindow):
             for dock in shown_features[1:]:
                 self.tabifyDockWidget(anchor, dock)
             anchor.raise_()
+        # A tabbed dock is already named by its tab — drop its title bar so
+        # the name isn't printed twice ("QPI" tab over a "QPI" caption). A
+        # lone dock keeps its title, its only label (2026-11 redesign).
+        tabbed = len(shown_features) > 1
+        for key, dock in self._docks.items():
+            if key == "reconstruct":
+                continue
+            # Parent the stand-in to the dock so Qt owns it; a parentless
+            # temporary would leave its lifetime to Python's GC.
+            dock.setTitleBarWidget(QWidget(dock) if tabbed else None)
+        for m, b in getattr(self, "_mode_buttons", {}).items():
+            b.setChecked(m == mode)
         self.set_status(f"Workflow: {mode}")
 
     def _maximize_panel(self, key: str) -> None:
@@ -893,8 +1020,8 @@ class MainWindow(QMainWindow):
         c.register(Command("depth", "Depth map", self._on_depth_map, "Analyse"))
         c.register(Command("surface_depth", "3D surface (depth)", lambda: self._open_surface("depth"), "Analyse"))
         c.register(Command("surface_phase", "3D surface (phase)", lambda: self._open_surface("phase"), "Analyse"))
-        for name in ("dark", "midnight", "light", "high_contrast"):
-            c.register(Command(f"theme_{name}", f"Theme: {name.replace('_', ' ')}",
+        for name in THEME_NAMES:
+            c.register(Command(f"theme_{name}", f"Theme: {THEME_LABELS[name]}",
                                lambda n=name: self._apply_theme(n), "View"))
         for mode in WORKFLOW_MODES:
             c.register(Command(f"mode_{mode}", f"Workflow: {mode}",

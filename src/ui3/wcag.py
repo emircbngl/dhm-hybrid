@@ -50,6 +50,13 @@ def _pairs(p: Palette) -> List[Tuple[str, str, str, float]]:
         ("ok/surface", p.ok, p.surface, AA_LARGE),
         ("warn/surface", p.warn, p.surface, AA_LARGE),
         ("danger/surface", p.danger, p.surface, AA_LARGE),
+        # 2026-11 redesign: body text sits in fields and on button fills, and
+        # primary-button labels sit on the accent — all normal-size text.
+        ("text/field", p.text, p.field, AA_NORMAL),
+        ("text/control", p.text, p.control, AA_NORMAL),
+        ("text/selected", p.text, p.selected, AA_NORMAL),
+        ("on_accent/accent", p.on_accent, p.accent, AA_NORMAL),
+        ("text_muted/bg", p.text_muted, p.bg, AA_NORMAL),
     ]
 
 

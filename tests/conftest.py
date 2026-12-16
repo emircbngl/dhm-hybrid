@@ -98,4 +98,54 @@ def qt_app():
             app = QApplication([])
         except Exception as exc:  # pragma: no cover - offscreen plugin missing
             pytest.skip(f"QApplication could not start (likely no offscreen plugin): {exc}")
+    # As ui3.app.build_app does: cyclic GC only on the GUI thread.
+    from ui3.gc_guard import install_gui_thread_gc
+    install_gui_thread_gc()
     return app
+
+
+# ---------------------------------------------------------------------------
+# Qt object lifetime — collect each test's cyclic garbage on the GUI thread
+# ---------------------------------------------------------------------------
+_QT_FIXTURES = frozenset({"qapp", "qt_app", "qtbot"})
+
+
+@pytest.fixture(autouse=True)
+def _collect_qt_garbage_on_main_thread(request):
+    """Run the cyclic GC on the main thread after every test once Qt is live.
+
+    Tests leave Qt widgets/timers in reference cycles (lambdas closing over
+    ``self``). Left alone, Python's GC finalizes them whenever an allocation
+    threshold trips — and with WorkerBridge jobs running Python on a
+    ThreadPool thread, that can be a *worker* thread. A QObject destroyed off
+    its own thread cannot unregister its timers, so the GUI thread's next
+    processEvents() fires a timer at freed memory: the macOS/Linux 3.13
+    segfault in test_ui3_viewer_dialogs (lldb: QTimerInfoList::activateTimers
+    -> QCoreApplication::sendEvent, EXC_BAD_ACCESS). Collecting here makes
+    every such finalization happen on the GUI thread, between tests.
+
+    Scoped to Qt tests (a Qt app fixture, or a ui/gui test module) so the
+    pure-numpy majority of the suite pays nothing.
+
+    The product fix is ``ui3.gc_guard`` (installed by ``build_app`` and every
+    ``WorkerBridge``): automatic GC off, collection on a GUI-thread QTimer.
+    That timer only fires while a test pumps events, so after *every* test
+    this also gives the guard the tick the running app would have had —
+    otherwise the numpy tests that follow a Qt test would never collect
+    their cycles. Pytest runs tests on the main (GUI) thread.
+    """
+    yield
+    import sys
+    if "PySide6.QtCore" not in sys.modules:
+        return
+    guard_mod = sys.modules.get("ui3.gc_guard")
+    guard = guard_mod.current_guard() if guard_mod is not None else None
+    if guard is not None:
+        guard.tick()
+    module = getattr(request.node, "module", None)
+    base = getattr(module, "__name__", "").rsplit(".", 1)[-1]
+    if not (_QT_FIXTURES & set(request.fixturenames)
+            or base.startswith(("test_ui", "test_gui")) or "qt" in base):
+        return
+    import gc
+    gc.collect()

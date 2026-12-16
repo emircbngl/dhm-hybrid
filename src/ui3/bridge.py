@@ -27,6 +27,7 @@ from PySide6.QtCore import QObject, Signal
 
 from core.drivers.reconstruction import ReconParams, ReconstructionDriver
 from core.drivers.workers import ScienceDriver
+from ui3.gc_guard import install_gui_thread_gc
 
 
 class WorkerBridge(QObject):
@@ -56,6 +57,11 @@ class WorkerBridge(QObject):
 
     def __init__(self, parent: Optional[QObject] = None) -> None:
         super().__init__(parent)
+        # The drivers run Python on ThreadPool workers. Without this, CPython
+        # may run a cyclic collection on a worker and finalize GUI-thread Qt
+        # objects there, leaving dangling timers (see ui3/gc_guard.py).
+        # Idempotent; build_app() installs it too.
+        install_gui_thread_gc()
         self._recon = ReconstructionDriver()
         self._science = ScienceDriver()
         # busy_changed is reference-counted across the two independent

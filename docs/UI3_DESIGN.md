@@ -20,21 +20,31 @@ Toolkit: **PySide6 (Qt 6) + pyqtgraph** (imaging & plots, GPU-capable, in-proces
 `src/ui2/` (Dear PyGui) stays untouched until ui3 reaches parity, so the 100+
 ui2 tests and the just-landed reffree/AI work aren't broken mid-flight.
 
-## Design language — "instrument"
-A calm, dark scientific-instrument aesthetic. Hierarchy by *scale & space*, not
-weight. Accent reserved for **live state** (running, armed, connected). Mono
-numerals so readouts align as the operator drives the stage.
+## Design language — macOS-native instrument (2026-11 redesign)
+The frame follows Apple's desktop conventions so it disappears behind the data;
+the scientific canvas (colormaps, contrast levels, scalebar, readout values) is
+not part of the frame and is pinned unchanged by
+`tests/test_ui3_redesign_2026_11.py`.
 
 Design tokens live in `ui3/design.py` (pure data — Qt-free, testable):
-- **Color** (dark default): `bg=#0d1117`, `surface=#151b23`, `surface_high=#1c2330`,
-  `border=#2a3441`, `text=#e6edf3`, `text_muted=#8b98a5`, accent `cyan=#3fb6c8`,
-  `amber=#e0a458` (armed), `green=#57ab5a` (ok/connected), `red=#e5534b` (error/danger).
-  Also `light` and `high_contrast` palettes (WCAG-AA verified — `ui3/wcag.py`).
-- **Type:** UI = system sans; **numerals = SF Mono / monospace** everywhere a
-  number is read. Scale: 11/13/15/20/28 px.
-- **Space:** 4-based scale (4/8/12/16/24/32). Panels breathe; separators only
-  between conceptually distinct cards.
-- **Radius:** 6 px cards, 4 px controls. 1 px borders, never shadows-as-drama.
+- **Theme:** `system` (default) follows macOS light/dark live; `dark`, `light`,
+  `midnight`, `high_contrast` pin a palette. A v1 state file's untouched
+  `"dark"` default migrates to `system` (`ui3/state.py`).
+- **Color:** macOS system colours. Accent = system blue, darkened where the
+  stock value misses AA (`#0a72e6` dark, `#0066cc` light); status green /
+  orange / red reserved for live state. Control roles (`field`, `control`,
+  `selected`, `on_accent`, …) are tokens too. Every role pair is WCAG-AA
+  audited in `ui3/wcag.py`, body text and primary-button labels at 4.5:1.
+- **Type:** the platform system font (SF on macOS) set as the application font
+  with tabular figures, so changing numbers align without a mono face. QSS
+  sets sizes/weights only. Scale: 11/12/13/15/20/28 px.
+- **Space:** 4-based scale (4/8/12/16/24/32).
+- **Shape:** 10 px inset-grouped cards with a quiet caption above, 6 px
+  controls; segmented controls for exclusive choices (dock tabs, workflow
+  mode); drawn chevrons/checkmarks (2x PNG, cached).
+- **Shell:** a toolbar (Load · Reconstruct | workflow-mode segmented control |
+  Appearance); one title per dock (a tabbed dock is named by its tab); a
+  status dot coloured by level plus a slim busy bar; toasts with a level dot.
 
 ## Architecture
 ```

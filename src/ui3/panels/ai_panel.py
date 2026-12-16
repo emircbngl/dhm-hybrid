@@ -258,6 +258,12 @@ class AIPanel(QWidget):
         self.endpoint_edit = QLineEdit(_DEFAULT_ENDPOINT, self)
         self.endpoint_edit.setPlaceholderText(_DEFAULT_ENDPOINT)
         self.endpoint_edit.editingFinished.connect(self._on_settings_changed)
+        # Wide enough for the whole default URL, and scrolled to its start —
+        # a narrow field showed "ttp://localhost…" (2026-11 redesign).
+        self.endpoint_edit.setMinimumWidth(
+            self.endpoint_edit.fontMetrics().horizontalAdvance(_DEFAULT_ENDPOINT)
+            + 2 * Space.lg)
+        self.endpoint_edit.setCursorPosition(0)
         settings_row.addWidget(self.endpoint_edit, 1)
 
         settings_row.addWidget(QLabel("Model", self))

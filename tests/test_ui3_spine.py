@@ -57,7 +57,20 @@ def test_state_roundtrip_and_recon_params(tmp_path):
 def test_load_state_missing_file_returns_defaults(tmp_path):
     from ui3.state import load_state
     st = load_state(tmp_path / "nope.json")
-    assert st.theme == "dark"
+    assert st.theme == "system"     # follows macOS light/dark by default
+
+
+def test_v1_state_default_dark_migrates_to_system_but_choices_stay(tmp_path):
+    """v1 hard-defaulted to "dark", so a v1 file saying "dark" is the untouched
+    default and now follows the OS; a hand-picked v1 theme is kept, and a v2
+    explicit "dark" is respected."""
+    import json
+    from ui3.state import load_state
+    for theme, version, want in (("dark", 1, "system"), ("light", 1, "light"),
+                                 ("midnight", 1, "midnight"), ("dark", 2, "dark")):
+        p = tmp_path / f"{theme}{version}.json"
+        p.write_text(json.dumps({"version": version, "theme": theme}))
+        assert load_state(p).theme == want, (theme, version)
 
 
 def test_push_recent_dedups_and_caps():
